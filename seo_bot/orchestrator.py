@@ -1,6 +1,7 @@
 import logging
 from datetime import datetime
-import redis
+
+from . import safety
 from .config import settings
 from .crawler import SiteCrawler
 from .auditor import TechnicalAuditor
@@ -8,29 +9,19 @@ from .keyword_analyzer import KeywordAnalyzer
 from .content_engine import ContentEngine
 from .link_builder import LinkBuilder
 from .rank_tracker import RankTracker
-from .db import engine
+from .db import get_engine
 from .models import Base, Keyword
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-def _redis_client():
-    try:
-        return redis.from_url(settings.redis_url)
-    except Exception:
-        return None
-
-
 def _emergency_stop_active() -> bool:
-    client = _redis_client()
-    if not client:
-        return False
-    return client.get("emergency_stop") == b"true"
+    return safety.emergency_stop_active()
 
 
 def init_database():
-    Base.metadata.create_all(bind=engine)
+    Base.metadata.create_all(bind=get_engine())
     logger.info("Database tables created")
 
 
@@ -70,7 +61,7 @@ def run_keyword_analysis():
         logger.warning("Emergency stop active: keyword analysis skipped")
         return
     analyzer = KeywordAnalyzer()
-    seed_terms = ["seo automation", "content marketing", "technical seo"]
+    seed_terms = settings.seed_keyword_list()
     analyzer.discover_keywords(seed_terms)
     logger.info("Keyword analysis complete")
 
@@ -147,10 +138,77 @@ def run_daily_report():
     logger.info("Daily report complete")
 
 
+# --------------------------------------------------------------------------
+# Growth Operator cycle: measure -> strategize -> (gated act) -> learn
+# --------------------------------------------------------------------------
+
+
+def run_safety_foundation():
+    """Phase 1: discovery + verified backup + rollback. Must pass before changes."""
+    from .operator.safety import establish_safety_foundation
+
+    return establish_safety_foundation()
+
+
+def run_growth_brain():
+    """Claude decides strategy and proposes/executes gated actions for one cycle."""
+    if _emergency_stop_active():
+        logger.warning("Emergency stop active: growth brain skipped")
+        return None
+    from .growth_brain import GrowthBrain
+
+    return GrowthBrain().run_cycle()
+
+
+def run_learning():
+    """Correlate actions with rank movement and update goal progress."""
+    tracker = RankTracker()
+    correlations = tracker.check_all_correlations()
+    session = tracker.session
+    from .models import Goal
+
+    for goal in session.query(Goal).all():
+        kw = (
+            session.query(Keyword)
+            .filter(Keyword.keyword == goal.keyword)
+            .one_or_none()
+        )
+        if kw and kw.last_rank is not None:
+            goal.current_position = kw.last_rank
+            goal.achieved = kw.last_rank <= goal.target_position
+            goal.updated_at = datetime.utcnow()
+    session.commit()
+    logger.info("Learning step complete (%s correlations)", len(correlations))
+    return correlations
+
+
+def run_full_cycle():
+    """One adaptive cycle. Safety brakes checked first; GSC manual-action guard."""
+    if _emergency_stop_active():
+        logger.warning("Emergency stop active: full cycle skipped")
+        return {"aborted": "emergency_stop"}
+
+    # GSC danger signal → trip the kill-switch before doing anything.
+    try:
+        from .integrations.search_console import SearchConsole
+
+        sc = SearchConsole()
+        if sc.enabled and sc.has_manual_action():
+            safety.trigger_emergency_stop("GSC manual-action / indexing danger signal")
+            return {"aborted": "manual_action_detected"}
+    except Exception:
+        logger.exception("GSC safety check failed (continuing)")
+
+    # measure
+    run_technical_audit()
+    run_rank_tracking()
+    # strategize + gated act
+    brain = run_growth_brain()
+    # learn
+    correlations = run_learning()
+    return {"brain": brain, "correlations": len(correlations or {})}
+
+
 if __name__ == "__main__":
     init_database()
-    run_crawler()
-    run_keyword_analysis()
-    run_content_generation()
-    run_link_builder()
-    run_rank_tracking()
+    run_full_cycle()

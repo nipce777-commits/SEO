@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the StadioGo Growth Operator cycle daily
+
+[Timer]
+# Daily heartbeat. The brain re-strategises freshly each run (not a fixed checklist).
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=900
+
+[Install]
+WantedBy=timers.target

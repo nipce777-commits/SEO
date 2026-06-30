@@ -10,6 +10,8 @@ from seo_bot.orchestrator import (
     run_content_generation,
     run_link_builder,
     run_rank_tracking,
+    run_growth_brain,
+    run_learning,
 )
 
 DEFAULT_ARGS = {
@@ -53,7 +55,8 @@ with DAG(
 
     crawl_competitors = PythonOperator(
         task_id="crawl_competitors",
-        python_callable=lambda: run_competitor_crawl(["https://example.com"]),
+        # Competitor list is discovered by the brain over time; start empty.
+        python_callable=lambda: run_competitor_crawl([]),
     )
 
     keyword_analysis = PythonOperator(
@@ -76,7 +79,20 @@ with DAG(
         python_callable=run_rank_tracking,
     )
 
+    # The strategic brain (Claude) decides + proposes/executes gated actions,
+    # then the learning step correlates actions with rank movement.
+    growth_brain = PythonOperator(
+        task_id="growth_brain",
+        python_callable=run_growth_brain,
+    )
+
+    learning = PythonOperator(
+        task_id="learning",
+        python_callable=run_learning,
+    )
+
     technical_audit >> crawl_site >> weekly_decision
     weekly_decision >> run_weekly_tasks >> crawl_competitors >> keyword_analysis
     weekly_decision >> skip_weekly_tasks >> keyword_analysis
     keyword_analysis >> content_generation >> link_builder >> rank_tracking
+    rank_tracking >> growth_brain >> learning

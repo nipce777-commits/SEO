@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.venv-test/
+venv/
+env/
+
+# Secrets & local config
+.env
+
+# Operator artifacts
+generated_content/
+*.log
+
+# OS
+.DS_Store

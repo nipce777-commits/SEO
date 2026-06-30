@@ -1,13 +1,14 @@
 from datetime import datetime
+
 from sqlalchemy import (
-    Column,
-    Integer,
-    String,
-    Text,
     Boolean,
+    Column,
     DateTime,
     Float,
+    Integer,
     JSON,
+    String,
+    Text,
 )
 from sqlalchemy.orm import declarative_base
 
@@ -92,7 +93,9 @@ class ContentDraft(Base):
     title = Column(Text)
     body_html = Column(Text)
     summary = Column(Text)
-    metadata = Column(JSON, default={})
+    # NOTE: "metadata" is a reserved attribute on SQLAlchemy's declarative base,
+    # so the Python attribute is renamed while keeping the DB column name.
+    draft_metadata = Column("metadata", JSON, default=dict)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -121,3 +124,94 @@ class RankHistory(Base):
     position = Column(Integer)
     url_ranking = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+# --------------------------------------------------------------------------
+# Growth Operator tables (the "brain" + memory + safety audit)
+# --------------------------------------------------------------------------
+
+
+class Opportunity(Base):
+    """A growth opportunity discovered by the brain (one of the 9 ROI categories)."""
+
+    __tablename__ = "opportunities"
+
+    id = Column(Integer, primary_key=True)
+    category = Column(String(64))  # quick_win|long_tail|missing_page|competitor_gap|
+    #                                multilingual|authority|technical|ctr|conversion_aware
+    title = Column(Text, nullable=False)
+    description = Column(Text)
+    target = Column(Text)  # url, keyword cluster, or proposed page path
+    estimated_impact = Column(Float, default=0.0)  # 0..1 ROI score
+    effort = Column(Float, default=0.0)  # 0..1
+    status = Column(String(32), default="open")  # open|planned|in_progress|done|dropped
+    evidence = Column(JSON, default=dict)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow)
+
+
+class ActionLog(Base):
+    """Every action the operator takes/proposes, for audit + rank<->action learning."""
+
+    __tablename__ = "action_log"
+
+    id = Column(Integer, primary_key=True)
+    cycle_id = Column(String(64))
+    ts = Column(DateTime, default=datetime.utcnow)
+    action_type = Column(String(64))  # optimize_page|draft_article|create_page|schema|
+    #                                   internal_link|send_outreach|submit_sitemap|ads_adjust
+    target = Column(Text)  # url / keyword / page path
+    reason = Column(Text)  # why the brain chose this
+    params = Column(JSON, default=dict)
+    expected = Column(Text)  # what is expected to happen
+    status = Column(String(32), default="proposed")  # proposed|approved|executed|skipped|failed
+    result = Column(JSON, default=dict)
+    backup_id = Column(Integer)  # FK-ish to Backup.id, the safety snapshot taken before
+    rollback_ref = Column(Text)  # how to undo this change
+    approved_by = Column(String(64))
+    deployed_at = Column(DateTime)
+    outcome = Column(Text)  # what actually happened post-deploy / in Google later
+
+
+class CycleMemory(Base):
+    """Summary of each operator cycle: what was decided, what changed, what was learned."""
+
+    __tablename__ = "cycle_memory"
+
+    id = Column(Integer, primary_key=True)
+    cycle_id = Column(String(64), unique=True)
+    ts = Column(DateTime, default=datetime.utcnow)
+    summary = Column(Text)
+    plan = Column(Text)  # the new plan/strategy for next cycle
+    metrics = Column(JSON, default=dict)
+    learnings = Column(Text)
+
+
+class Goal(Base):
+    """A ranking goal the operator works toward ('until we win ranking')."""
+
+    __tablename__ = "goals"
+
+    id = Column(Integer, primary_key=True)
+    keyword = Column(Text, nullable=False)
+    target_position = Column(Integer, default=3)
+    current_position = Column(Integer)
+    achieved = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow)
+
+
+class Backup(Base):
+    """A snapshot taken before a change, with a verified restore + rollback reference."""
+
+    __tablename__ = "backups"
+
+    id = Column(Integer, primary_key=True)
+    ts = Column(DateTime, default=datetime.utcnow)
+    label = Column(String(128))
+    kind = Column(String(32))  # filesystem|database|config|full
+    location = Column(Text)  # path/manifest of the backup artifact
+    manifest = Column(JSON, default=dict)
+    verified = Column(Boolean, default=False)  # restore-tested?
+    restore_command = Column(Text)
+    size_bytes = Column(Integer)
