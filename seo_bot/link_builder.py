@@ -7,8 +7,8 @@ import requests
 from sqlalchemy.exc import SQLAlchemyError
 from .config import settings
 from .db import get_session
+from .llm import claude_chat
 from .models import OutreachTarget
-from .utils import openai_chat_completion
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -58,17 +58,14 @@ class LinkBuilder:
             return ""
 
     def generate_email(self, target_url: str, niche: str) -> dict:
-        prompt = [
-            {"role": "system", "content": "You draft personalized outreach emails for guest posts and link requests."},
-            {
-                "role": "user",
-                "content": (
-                    f"Create a polite outreach email to {target_url} from a site in the {niche} niche. "
-                    "Mention why the target site is relevant, reference content and ask about guest post or resource link opportunities."
-                )
-            },
-        ]
-        body = openai_chat_completion(prompt, temperature=0.7)
+        body = claude_chat(
+            "You draft personalized, non-spammy outreach emails for guest posts and link requests.",
+            (
+                f"Create a polite outreach email to {target_url} from a site in the {niche} niche. "
+                "Mention why the target site is relevant, reference its content, and ask about "
+                "guest post or resource link opportunities."
+            ),
+        )
         return {"subject": f"Link opportunity for {niche}", "body": body}
 
     def send_email(self, to_address: str, subject: str, body: str):

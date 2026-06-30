@@ -1,0 +1,11 @@
+[Unit]
+Description=StadioGo Growth Operator — one adaptive SEO/growth cycle
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=__APP_DIR__
+ExecStart=__APP_DIR__/.venv/bin/python -m scripts.operator_cli cycle
+# The operator runs locally on the server; it reaches Claude via outbound HTTPS.
+# No inbound ports are opened.

@@ -1,8 +1,17 @@
 from fastapi import FastAPI, HTTPException
 from .db import get_session
-from .models import Keyword, RankHistory, TechnicalAudit, OutreachTarget
+from .models import (
+    ActionLog,
+    Backup,
+    Goal,
+    Keyword,
+    Opportunity,
+    OutreachTarget,
+    RankHistory,
+    TechnicalAudit,
+)
 
-app = FastAPI(title="SEO Bot Dashboard")
+app = FastAPI(title="StadioGo Growth Operator Dashboard")
 
 
 @app.get("/keywords")
@@ -61,4 +70,112 @@ def outreach_targets():
             "follow_up_count": t.follow_up_count,
         }
         for t in targets
+    ]
+
+
+@app.get("/opportunities")
+def opportunities():
+    session = get_session()
+    rows = (
+        session.query(Opportunity)
+        .order_by(Opportunity.estimated_impact.desc())
+        .limit(100)
+        .all()
+    )
+    return [
+        {
+            "id": o.id,
+            "category": o.category,
+            "title": o.title,
+            "target": o.target,
+            "estimated_impact": o.estimated_impact,
+            "effort": o.effort,
+            "status": o.status,
+        }
+        for o in rows
+    ]
+
+
+@app.get("/action-log")
+def action_log():
+    session = get_session()
+    rows = session.query(ActionLog).order_by(ActionLog.ts.desc()).limit(200).all()
+    return [
+        {
+            "id": a.id,
+            "cycle_id": a.cycle_id,
+            "ts": a.ts.isoformat() if a.ts else None,
+            "action_type": a.action_type,
+            "target": a.target,
+            "status": a.status,
+            "reason": a.reason,
+            "outcome": a.outcome,
+        }
+        for a in rows
+    ]
+
+
+@app.get("/pending-approvals")
+def pending_approvals():
+    session = get_session()
+    rows = (
+        session.query(ActionLog)
+        .filter(ActionLog.status == "proposed")
+        .order_by(ActionLog.ts.desc())
+        .all()
+    )
+    return [
+        {
+            "id": a.id,
+            "action_type": a.action_type,
+            "target": a.target,
+            "reason": a.reason,
+            "expected": a.expected,
+            "params": a.params,
+        }
+        for a in rows
+    ]
+
+
+@app.post("/approve/{action_id}")
+def approve_action(action_id: int):
+    session = get_session()
+    action = session.query(ActionLog).filter(ActionLog.id == action_id).one_or_none()
+    if not action:
+        raise HTTPException(status_code=404, detail="action not found")
+    action.status = "approved"
+    action.approved_by = "dashboard"
+    session.commit()
+    return {"id": action.id, "status": action.status}
+
+
+@app.get("/goals")
+def goals():
+    session = get_session()
+    rows = session.query(Goal).all()
+    return [
+        {
+            "keyword": g.keyword,
+            "target_position": g.target_position,
+            "current_position": g.current_position,
+            "achieved": g.achieved,
+        }
+        for g in rows
+    ]
+
+
+@app.get("/backups")
+def backups():
+    session = get_session()
+    rows = session.query(Backup).order_by(Backup.ts.desc()).limit(50).all()
+    return [
+        {
+            "id": b.id,
+            "ts": b.ts.isoformat() if b.ts else None,
+            "label": b.label,
+            "kind": b.kind,
+            "location": b.location,
+            "verified": b.verified,
+        }
+        for b in rows
     ]

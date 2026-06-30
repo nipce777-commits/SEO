@@ -5,7 +5,6 @@ from urllib.parse import urljoin, urlparse
 import requests
 from bs4 import BeautifulSoup
 from .config import settings
-import openai
 
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
@@ -95,16 +94,3 @@ def readability_score(text: str) -> float:
     syllables = max(1, syllable_count(text))
     score = 206.835 - 1.015 * (total_words / sentences) - 84.6 * (syllables / total_words)
     return score
-
-
-def openai_chat_completion(messages: list[dict], temperature: float = 0.7) -> str:
-    if not settings.openai_api_key:
-        raise RuntimeError("OPENAI_API_KEY is not set")
-    openai.api_key = settings.openai_api_key.get_secret_value()
-    response = openai.ChatCompletion.create(
-        model="gpt-4o-mini",
-        messages=messages,
-        temperature=temperature,
-        max_tokens=1200,
-    )
-    return response.choices[0].message.content.strip()

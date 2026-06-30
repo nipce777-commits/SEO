@@ -8,8 +8,9 @@ from qdrant_client.http import models as qmodels
 from sqlalchemy.exc import SQLAlchemyError
 from .config import settings
 from .db import get_session
+from .llm import claude_chat
 from .models import ContentDraft, InternalLinkGraph
-from .utils import openai_chat_completion, readability_score
+from .utils import readability_score
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -32,29 +33,23 @@ class ContentEngine:
         return [item[0] for item in links if item[0]]
 
     def generate_outline(self, keyword: str) -> str:
-        prompt = [
-            {"role": "system", "content": "You generate structured SEO outlines for long-form content."},
-            {
-                "role": "user",
-                "content": f"Create an H2/H3 outline with LSI keywords for the topic: {keyword}. Include 6-8 headings and a short introduction."
-            },
-        ]
-        return openai_chat_completion(prompt, temperature=0.6)
+        return claude_chat(
+            "You generate structured SEO outlines for long-form content.",
+            f"Create an H2/H3 outline with LSI keywords for the topic: {keyword}. "
+            "Include 6-8 headings and a short introduction.",
+        )
 
     def generate_article(self, keyword: str, outline: str, internal_links: list[str]) -> dict:
         link_text = "\n".join([f"Link to relevant content: {url}" for url in internal_links])
-        prompt = [
-            {"role": "system", "content": "You write detailed SEO-friendly articles with HTML sections."},
-            {
-                "role": "user",
-                "content": (
-                    f"Write a 1800-2200 word article for '{keyword}' using this outline:\n{outline}\n"
-                    "Use at least 3 internal links when appropriate. Maintain 1-2% keyword density and avoid duplicate text. "
-                    f"{link_text}"
-                )
-            },
-        ]
-        body = openai_chat_completion(prompt, temperature=0.7)
+        body = claude_chat(
+            "You write detailed, accurate, SEO-friendly articles with semantic HTML sections.",
+            (
+                f"Write a 1800-2200 word article for '{keyword}' using this outline:\n{outline}\n"
+                "Use at least 3 internal links when appropriate. Maintain natural keyword usage "
+                "(1-2% density) and avoid duplicate text.\n"
+                f"{link_text}"
+            ),
+        )
         html = f"<article><h1>{keyword}</h1>{body}</article>"
         score = readability_score(body)
         schema = {
@@ -88,7 +83,7 @@ class ContentEngine:
             title=title,
             body_html=body_html,
             summary=body_html[:300],
-            metadata=metadata,
+            draft_metadata=metadata,
             created_at=datetime.utcnow(),
         )
         self.session.add(draft)
